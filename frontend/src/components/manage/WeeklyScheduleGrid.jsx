@@ -20,7 +20,7 @@ function isFirstVisibleHour(block, hour) {
 }
 
 // Grid
-export function WeeklyScheduleGrid({ schedules, onAdd, onEdit }) {
+export function WeeklyScheduleGrid({ schedules, onAdd, onEdit, readOnly = false }) {
   return (
     <div className="overflow-x-auto scrollbar-thin">
       <table className="w-full min-w-[900px] table-fixed border-separate border-spacing-1 text-xs">
@@ -40,8 +40,8 @@ export function WeeklyScheduleGrid({ schedules, onAdd, onEdit }) {
                 const block = findBlockAt(schedules, dayOfWeek, hour);
                 return (
                   <td key={hour}>
-                    {block && <ScheduleBookedCell block={block} showLabel={isFirstVisibleHour(block, hour)} onEdit={onEdit} />}
-                    {!block && <ScheduleEmptyCell dayOfWeek={dayOfWeek} hour={hour} onAdd={onAdd} />}
+                    {block && <ScheduleBookedCell block={block} showLabel={isFirstVisibleHour(block, hour)} onEdit={onEdit} readOnly={readOnly} />}
+                    {!block && <ScheduleEmptyCell dayOfWeek={dayOfWeek} hour={hour} onAdd={onAdd} readOnly={readOnly} />}
                   </td>
                 );
               })}
@@ -49,7 +49,9 @@ export function WeeklyScheduleGrid({ schedules, onAdd, onEdit }) {
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-ink-muted">Showing 07:00 to 22:00. Click an empty cell to add a class, or a booked cell to edit it.</p>
+      <p className="mt-2 text-xs text-ink-muted">
+        {readOnly ? 'Showing 07:00 to 22:00.' : 'Showing 07:00 to 22:00. Click an empty cell to add a class, or a booked cell to edit it.'}
+      </p>
     </div>
   );
 }

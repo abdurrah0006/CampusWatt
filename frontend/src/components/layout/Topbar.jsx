@@ -8,10 +8,12 @@ import { IconButton } from '../ui/IconButton.jsx';
 import { ThemeToggle } from '../ui/ThemeToggle.jsx';
 import { LiveClock } from './LiveClock.jsx';
 import { DataFreshness } from './DataFreshness.jsx';
+import { AuthControls } from '../auth/AuthControls.jsx';
 import { APP_NAME, MANAGE_ITEMS, NAV_ITEMS } from '../../utils/constants.js';
 
 // Helpers
 function findPageLabel(pathname) {
+  if (pathname === '/login') return 'Admin login';
   const mainItem = NAV_ITEMS.find((item) => (item.end ? pathname === item.to : pathname.startsWith(item.to)));
   if (mainItem) return mainItem.label;
   const manageItem = MANAGE_ITEMS.find((item) => pathname.startsWith(item.to));
@@ -64,6 +66,7 @@ export function Topbar({ onMenu }) {
             <span className="hidden sm:inline">Refresh</span>
           </button>
           <ThemeToggle />
+          <AuthControls />
         </div>
       </div>
     </header>

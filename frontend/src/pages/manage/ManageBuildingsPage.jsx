@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, SearchX, Warehouse } from 'lucide-react';
 import { PageContainer } from '../../components/layout/PageContainer.jsx';
 import { Card } from '../../components/ui/Card.jsx';
@@ -11,6 +11,9 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog.jsx';
 import { ManageTabs } from '../../components/manage/ManageTabs.jsx';
 import { RowActions } from '../../components/manage/RowActions.jsx';
 import { BuildingFormModal } from '../../components/manage/BuildingFormModal.jsx';
+import { AdminOnly } from '../../components/auth/AdminOnly.jsx';
+import { ViewOnlyNote } from '../../components/auth/ViewOnlyNote.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useApi } from '../../hooks/useApi.js';
 import { useToast } from '../../hooks/useToast.js';
 import { buildingsApi } from '../../api/endpoints.js';
@@ -33,6 +36,7 @@ function buildDeleteMessage(building) {
 
 export default function ManageBuildingsPage() {
   const toast = useToast();
+  const { isAdmin } = useAuth();
   const buildings = useApi(() => buildingsApi.list(), []);
   const [searchText, setSearchText] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -42,6 +46,13 @@ export default function ManageBuildingsPage() {
 
   const allBuildings = buildings.data || [];
   const visibleBuildings = allBuildings.filter((building) => matchesSearch(building, searchText));
+
+  // Logout reset
+  useEffect(() => {
+    if (isAdmin) return;
+    setFormOpen(false);
+    setBuildingToDelete(null);
+  }, [isAdmin]);
 
   // Handlers
   const openAddForm = () => {
@@ -79,9 +90,10 @@ export default function ManageBuildingsPage() {
     <PageContainer
       title="Manage buildings"
       description="Add, edit or remove campus buildings and their hourly energy limits."
-      actions={<Button icon={Plus} onClick={openAddForm}>Add building</Button>}
+      actions={isAdmin ? <Button icon={Plus} onClick={openAddForm}>Add building</Button> : null}
     >
       <ManageTabs />
+      <ViewOnlyNote />
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 p-5">
@@ -92,7 +104,12 @@ export default function ManageBuildingsPage() {
         {buildings.loading && !buildings.data && <TableSkeleton />}
         {buildings.error && !buildings.data && <ErrorState error={buildings.error} onRetry={buildings.retry} />}
         {buildings.data && allBuildings.length === 0 && (
-          <EmptyState icon={Warehouse} title="No buildings yet" description="Add your first building to start tracking energy." action={<Button icon={Plus} onClick={openAddForm}>Add building</Button>} />
+          <EmptyState
+            icon={Warehouse}
+            title="No buildings yet"
+            description={isAdmin ? 'Add your first building to start tracking energy.' : 'The admin has not added any buildings yet.'}
+            action={isAdmin ? <Button icon={Plus} onClick={openAddForm}>Add building</Button> : null}
+          />
         )}
         {buildings.data && allBuildings.length > 0 && visibleBuildings.length === 0 && (
           <EmptyState icon={SearchX} title="No buildings match your search" description="Try a different code or name." />
@@ -107,7 +124,7 @@ export default function ManageBuildingsPage() {
                   <th scope="col" className="numeric">Floors</th>
                   <th scope="col" className="numeric">Hourly limit (kWh)</th>
                   <th scope="col" className="numeric">Rooms</th>
-                  <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>
+                  {isAdmin && <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -118,9 +135,11 @@ export default function ManageBuildingsPage() {
                     <td className="numeric">{building.floors}</td>
                     <td className="numeric">{formatNumber(building.thresholdKwhPerHour, 1)}</td>
                     <td className="numeric">{building.roomCount}</td>
-                    <td>
-                      <RowActions itemName={building.name} onEdit={() => openEditForm(building)} onDelete={() => setBuildingToDelete(building)} />
-                    </td>
+                    {isAdmin && (
+                      <td>
+                        <RowActions itemName={building.name} onEdit={() => openEditForm(building)} onDelete={() => setBuildingToDelete(building)} />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -129,16 +148,18 @@ export default function ManageBuildingsPage() {
         )}
       </Card>
 
-      <BuildingFormModal open={formOpen} building={editingBuilding} onClose={() => setFormOpen(false)} onSaved={handleSaved} />
-      <ConfirmDialog
-        open={Boolean(buildingToDelete)}
-        title={buildingToDelete ? `Delete ${buildingToDelete.name}?` : 'Delete building?'}
-        message={buildDeleteMessage(buildingToDelete)}
-        confirmLabel={buildingToDelete?.roomCount > 0 ? 'Delete building and rooms' : 'Delete building'}
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setBuildingToDelete(null)}
-      />
+      <AdminOnly>
+        <BuildingFormModal open={formOpen} building={editingBuilding} onClose={() => setFormOpen(false)} onSaved={handleSaved} />
+        <ConfirmDialog
+          open={Boolean(buildingToDelete)}
+          title={buildingToDelete ? `Delete ${buildingToDelete.name}?` : 'Delete building?'}
+          message={buildDeleteMessage(buildingToDelete)}
+          confirmLabel={buildingToDelete?.roomCount > 0 ? 'Delete building and rooms' : 'Delete building'}
+          loading={deleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setBuildingToDelete(null)}
+        />
+      </AdminOnly>
     </PageContainer>
   );
 }

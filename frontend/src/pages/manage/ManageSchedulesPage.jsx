@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarDays, Plus, SearchX } from 'lucide-react';
 import { PageContainer } from '../../components/layout/PageContainer.jsx';
 import { Card } from '../../components/ui/Card.jsx';
@@ -13,6 +13,9 @@ import { ManageTabs } from '../../components/manage/ManageTabs.jsx';
 import { RowActions } from '../../components/manage/RowActions.jsx';
 import { ScheduleFormModal } from '../../components/manage/ScheduleFormModal.jsx';
 import { WeeklyScheduleGrid } from '../../components/manage/WeeklyScheduleGrid.jsx';
+import { AdminOnly } from '../../components/auth/AdminOnly.jsx';
+import { ViewOnlyNote } from '../../components/auth/ViewOnlyNote.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useApi } from '../../hooks/useApi.js';
 import { useToast } from '../../hooks/useToast.js';
 import { buildingsApi, roomsApi, schedulesApi } from '../../api/endpoints.js';
@@ -41,6 +44,7 @@ function filterSchedules(schedules, visibleRoomIds, roomFilter, searchText) {
 
 export default function ManageSchedulesPage() {
   const toast = useToast();
+  const { isAdmin } = useAuth();
   const pageData = useApi(loadSchedulesPageData, []);
   const [buildingFilter, setBuildingFilter] = useState('all');
   const [roomFilter, setRoomFilter] = useState('all');
@@ -59,6 +63,13 @@ export default function ManageSchedulesPage() {
   const visibleSchedules = filterSchedules(allSchedules, visibleRoomIds, roomFilter, searchText);
   const selectedRoom = allRooms.find((room) => room.id === roomFilter);
   const selectedRoomSchedules = allSchedules.filter((schedule) => schedule.roomId === roomFilter);
+
+  // Logout reset
+  useEffect(() => {
+    if (isAdmin) return;
+    setFormOpen(false);
+    setScheduleToDelete(null);
+  }, [isAdmin]);
 
   // Handlers
   const changeBuilding = (buildingId) => {
@@ -105,9 +116,10 @@ export default function ManageSchedulesPage() {
     <PageContainer
       title="Manage schedules"
       description="Weekly class sessions per room. Waste is energy used while no class is scheduled."
-      actions={<Button icon={Plus} onClick={() => openAddForm()} disabled={!allRooms.length}>Add class</Button>}
+      actions={isAdmin ? <Button icon={Plus} onClick={() => openAddForm()} disabled={!allRooms.length}>Add class</Button> : null}
     >
       <ManageTabs />
+      <ViewOnlyNote />
 
       {/* Filters */}
       <Card className="flex flex-wrap items-end gap-4 p-5">
@@ -137,9 +149,13 @@ export default function ManageSchedulesPage() {
         <div className="p-5">
           {pageData.loading && !pageData.data && <TableSkeleton rows={4} />}
           {pageData.data && !selectedRoom && (
-            <EmptyState icon={CalendarDays} title="No room selected" description="Pick a room to see a days by hours grid. Click an empty cell to add a class." />
+            <EmptyState
+              icon={CalendarDays}
+              title="No room selected"
+              description={isAdmin ? 'Pick a room to see a days by hours grid. Click an empty cell to add a class.' : 'Pick a room to see a days by hours grid.'}
+            />
           )}
-          {selectedRoom && <WeeklyScheduleGrid schedules={selectedRoomSchedules} onAdd={openAddFromGrid} onEdit={openEditForm} />}
+          {selectedRoom && <WeeklyScheduleGrid schedules={selectedRoomSchedules} onAdd={openAddFromGrid} onEdit={openEditForm} readOnly={!isAdmin} />}
         </div>
       </Card>
 
@@ -167,7 +183,7 @@ export default function ManageSchedulesPage() {
                   <th scope="col">Time</th>
                   <th scope="col">Course</th>
                   <th scope="col">Room</th>
-                  <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>
+                  {isAdmin && <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -177,9 +193,11 @@ export default function ManageSchedulesPage() {
                     <td className="tabular text-ink-secondary">{formatHourRange(schedule.startHour, schedule.endHour)}</td>
                     <td className="font-semibold">{schedule.courseName}</td>
                     <td className="text-ink-secondary">{schedule.roomCode} · {schedule.roomName}</td>
-                    <td>
-                      <RowActions itemName={schedule.courseName} onEdit={() => openEditForm(schedule)} onDelete={() => setScheduleToDelete(schedule)} />
-                    </td>
+                    {isAdmin && (
+                      <td>
+                        <RowActions itemName={schedule.courseName} onEdit={() => openEditForm(schedule)} onDelete={() => setScheduleToDelete(schedule)} />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -188,23 +206,25 @@ export default function ManageSchedulesPage() {
         )}
       </Card>
 
-      <ScheduleFormModal
-        open={formOpen}
-        schedule={editingSchedule}
-        prefill={formPrefill}
-        rooms={allRooms}
-        onClose={() => setFormOpen(false)}
-        onSaved={handleSaved}
-      />
-      <ConfirmDialog
-        open={Boolean(scheduleToDelete)}
-        title={scheduleToDelete ? `Delete ${scheduleToDelete.courseName}?` : 'Delete class?'}
-        message={scheduleToDelete ? `${scheduleToDelete.courseName} on ${scheduleToDelete.dayName}, ${formatHourRange(scheduleToDelete.startHour, scheduleToDelete.endHour)} in ${scheduleToDelete.roomCode} will be removed. Only this class session is deleted.` : ''}
-        confirmLabel="Delete class"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setScheduleToDelete(null)}
-      />
+      <AdminOnly>
+        <ScheduleFormModal
+          open={formOpen}
+          schedule={editingSchedule}
+          prefill={formPrefill}
+          rooms={allRooms}
+          onClose={() => setFormOpen(false)}
+          onSaved={handleSaved}
+        />
+        <ConfirmDialog
+          open={Boolean(scheduleToDelete)}
+          title={scheduleToDelete ? `Delete ${scheduleToDelete.courseName}?` : 'Delete class?'}
+          message={scheduleToDelete ? `${scheduleToDelete.courseName} on ${scheduleToDelete.dayName}, ${formatHourRange(scheduleToDelete.startHour, scheduleToDelete.endHour)} in ${scheduleToDelete.roomCode} will be removed. Only this class session is deleted.` : ''}
+          confirmLabel="Delete class"
+          loading={deleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setScheduleToDelete(null)}
+        />
+      </AdminOnly>
     </PageContainer>
   );
 }

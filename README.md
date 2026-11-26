@@ -26,6 +26,7 @@ CampusWatt is a MERN web app with two connected features:
 - [How the logic works](#how-the-logic-works)
 - [Demo walkthrough (3-5 min)](#demo-walkthrough-35-min)
 - [Managing buildings, rooms and schedules](#managing-buildings-rooms-and-schedules)
+- [Admin login](#admin-login)
 - [Theme and design tokens](#theme-and-design-tokens)
 - [Adding readings (future sensors)](#adding-readings-future-sensors)
 - [Testing](#testing)
@@ -42,6 +43,7 @@ CampusWatt is a MERN web app with two connected features:
 - **Alerts**: hourly and daily limits per building, with *warning* (above 90%) and *critical* (above 100%) levels and a dismissible red banner.
 - **Forecast**: the next 24 hours, each hour forecast as the average of the same hour over the previous 7 days. No ML training.
 - **Demo-safe**: if MongoDB is down or empty, the API serves the same data from JSON in memory with the **same response shape**. If MongoDB drops mid-demo, it switches over automatically.
+- **Admin login**: anyone can view; only the admin (JWT, bcrypt, rate-limited login) can add, edit or delete data.
 - **IoT-ready**: `POST /api/energy/ingest` with an API key and Zod validation, ready for Arduino/ESP32 meters.
 - **Polished UI**: skeleton loaders, empty and error states with retry, toasts, auto-refresh without flicker, responsive layout, keyboard accessible.
 
@@ -80,19 +82,20 @@ campuswatt/
 │   │   ├── routes/               one file per resource + index.js
 │   │   ├── services/             wasteDetection, savings, alerts, forecast, consumption,
 │   │   │                         recommendation (+ providers/ruleBased, providers/llm), analytics
-│   │   ├── middleware/           errorHandler, notFound, validate, rateLimiter, asyncHandler, requireApiKey
+│   │   ├── middleware/           errorHandler, notFound, validate, rateLimiter, asyncHandler, requireApiKey,
+│   │   │                         requireAuth (JWT), loginRateLimiter
 │   │   ├── validators/           Zod schemas
 │   │   ├── utils/                apiResponse, ApiError, logger, dateHelpers, math
 │   │   └── data/                 generator.js + generated JSON (fallback data)
-│   ├── scripts/                  generateData.js, seed.js
+│   ├── scripts/                  generateData.js, seed.js, hashPassword.js
 │   └── tests/                    unit tests (services) + integration tests (routes)
 └── frontend/
     └── src/
         ├── api/                  axios client + endpoint functions
         ├── components/           layout/, ui/, charts/, dashboard/, waste/
-        ├── pages/                Dashboard, WasteFinder, Buildings, Settings, NotFound
+        ├── pages/                Dashboard, WasteFinder, Buildings, Settings, Login, NotFound, manage/
         ├── hooks/                useApi, useInterval, useToast, useCountUp, useDocumentTitle
-        ├── context/              SettingsContext (tariff, threshold), DataRefreshContext
+        ├── context/              SettingsContext (tariff, threshold), DataRefreshContext, AuthContext
         ├── utils/                formatters (AED, kWh, dates), constants
         └── styles/index.css      Tailwind layers + design tokens
 ```
@@ -110,8 +113,11 @@ campuswatt/
 ```bash
 npm run setup     # installs root, backend and frontend; creates .env files; generates data
 npm run seed      # loads data into MongoDB (skip it if you have no MongoDB; the app still works)
+npm run hash-password   # create the admin password hash, then add ADMIN_USERNAME and the hash to backend/.env
 npm run dev       # API on http://localhost:5000, web app on http://localhost:5173
 ```
+
+Without the admin values everything still works in view-only mode. See [Admin login](#admin-login).
 
 Open **http://localhost:5173**.
 
@@ -139,7 +145,11 @@ Open **http://localhost:5173**.
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `5000` | API port |
-| `CORS_ORIGIN` | `*` | Allowed origins (comma-separated) |
+| `CORS_ORIGIN` | `http://localhost:5173` | The exact frontend URL allowed to call the API (comma-separated for several). Production refuses `*` |
+| `ADMIN_USERNAME` | *(none)* | **Required in production.** The single admin's username |
+| `ADMIN_PASSWORD_HASH` | *(none)* | **Required in production.** bcrypt hash (cost 12) from `npm run hash-password`. Never the plain password |
+| `JWT_SECRET` | random (from setup) | **Required in production.** At least 32 random characters used to sign admin tokens |
+| `JWT_EXPIRES_IN` | `2h` | How long an admin login lasts (`30m`, `2h`, `8h`…) |
 | `DATA_SOURCE` | `mongo` | `mongo` (with automatic JSON fallback) or `json` |
 | `MONGO_URI` | `mongodb://127.0.0.1:27017/campuswatt` | Local or Atlas connection string |
 | `MONGO_TIMEOUT_MS` | `3000` | How long to wait for MongoDB at startup before falling back |
@@ -175,10 +185,11 @@ From the **project root**:
 | `npm run generate` | Regenerates `backend/src/data/*.json` ending at the current hour |
 | `npm run seed` | Wipes and reseeds MongoDB (`seed.js --reset`). Regenerates stale data first |
 | `npm run data:reset` | Deletes `backend/src/data/runtime-overrides.json`, so JSON mode goes back to the generated data |
+| `npm run hash-password` | Asks for the admin password (hidden) and prints only its bcrypt hash |
 | `npm test` | Jest + Supertest backend tests |
 | `npm run demo` | Builds the frontend and serves the whole app on port 5000 |
 
-In `backend/`: `npm run dev`, `npm start`, `npm run seed` (without reset), `npm run seed:reset`, `npm run generate`, `npm run data:reset`, `npm test`.
+In `backend/`: `npm run hash-password`, `npm run dev`, `npm start`, `npm run seed` (without reset), `npm run seed:reset`, `npm run generate`, `npm run data:reset`, `npm test`.
 
 ## API reference
 
@@ -188,25 +199,29 @@ Every response uses the same envelope:
 { "success": true, "data": { }, "error": null, "meta": { "dataSource": "mongo", "generatedAt": "…" } }
 ```
 
-Errors return `success: false` with `error: { code, message, details? }` and a proper status code: 400 (validation), 401 (API key), 404 (unknown ID), 409 (duplicate code, overlapping class or blocked delete), 422, 429, 500, 503 (write while MongoDB is configured but offline).
+Errors return `success: false` with `error: { code, message, details? }` and a proper status code: 400 (validation), 401 (missing, expired or invalid admin token, wrong login, or wrong API key), 404 (unknown ID), 409 (duplicate code, overlapping class or blocked delete), 422, 429, 500, 503 (write while MongoDB is configured but offline).
+
+**Access:** every `GET` is public. Rows marked 🔒 need `Authorization: Bearer <admin token>`.
 
 | Method | Endpoint | Description |
 |---|---|---|
+| POST | `/api/auth/login` | Body `{ username, password }` returns `{ token, expiresIn }` (seconds). Rate-limited: 5 failures per 15 min per IP |
+| GET | `/api/auth/me` | 🔒 Returns `{ role: "admin" }` if the token is valid |
 | GET | `/api/health` | Status, active data source, recommendation provider, ingest enabled |
 | GET | `/api/buildings` | Buildings with thresholds and room counts |
-| POST | `/api/buildings` | Create a building: `{ code, name, floors, thresholdKwhPerHour }` |
+| POST | `/api/buildings` | 🔒 Create a building: `{ code, name, floors, thresholdKwhPerHour }` |
 | GET | `/api/buildings/:id` | One building with its room count |
-| PUT | `/api/buildings/:id` | Update a building (same body as create) |
-| DELETE | `/api/buildings/:id?cascade=true` | Delete a building. Returns 409 if it has rooms, unless `cascade=true` |
+| PUT | `/api/buildings/:id` | 🔒 Update a building (same body as create) |
+| DELETE | `/api/buildings/:id?cascade=true` | 🔒 Delete a building. Returns 409 if it has rooms, unless `cascade=true` |
 | GET | `/api/rooms?buildingId=` | Rooms, optionally filtered by building |
-| POST | `/api/rooms` | Create a room: `{ code, name, buildingId, floor, type, areaM2, baselineKw }` |
+| POST | `/api/rooms` | 🔒 Create a room: `{ code, name, buildingId, floor, type, areaM2, baselineKw }` |
 | GET | `/api/rooms/:id` | One room |
-| PUT | `/api/rooms/:id` | Update a room |
-| DELETE | `/api/rooms/:id` | Delete a room with its schedules and readings |
+| PUT | `/api/rooms/:id` | 🔒 Update a room |
+| DELETE | `/api/rooms/:id` | 🔒 Delete a room with its schedules and readings |
 | GET | `/api/schedules?roomId=&buildingId=` | Class sessions, sorted by day and start hour |
-| POST | `/api/schedules` | Create a class session: `{ roomId, dayOfWeek (0 = Sunday), startHour, endHour, courseName }`. Overlaps in the same room return 409 |
-| PUT | `/api/schedules/:id` | Update a class session |
-| DELETE | `/api/schedules/:id` | Delete one class session |
+| POST | `/api/schedules` | 🔒 Create a class session: `{ roomId, dayOfWeek (0 = Sunday), startHour, endHour, courseName }`. Overlaps in the same room return 409 |
+| PUT | `/api/schedules/:id` | 🔒 Update a class session |
+| DELETE | `/api/schedules/:id` | 🔒 Delete one class session |
 | GET | `/api/energy/building/:id?from=&to=&granularity=hour\|day` | Time series for one building |
 | GET | `/api/dashboard/summary?tariff=&thresholdMultiplier=` | KPIs, highest consumer, alerts, building cards, weekly totals, 24h hourly series |
 | GET | `/api/dashboard/forecast?buildingId=` | 24h history + 24h forecast (omit `buildingId` for the whole campus) |
@@ -254,7 +269,7 @@ A room is **flagged** with 2 or more waste hours. `wasteKwh` = Σ(kWh − baseli
 
 ## Managing buildings, rooms and schedules
 
-The sidebar has a **Manage** area with three pages: Buildings, Rooms and Schedules. Each page has a searchable table, an Add button, Edit and Delete actions, a form with inline validation, toasts, and a confirm dialog that names the item before deleting it.
+The sidebar has a **Manage** area with three pages: Buildings, Rooms and Schedules. Everyone can open them. Viewers see the data with a *View only. Log in as admin to edit.* note; the admin also sees the editing tools. For the admin, each page has a searchable table, an Add button, Edit and Delete actions, a form with inline validation, toasts, and a confirm dialog that names the item before deleting it.
 
 - **Buildings:** deleting a building that still has rooms warns you and then deletes the rooms, their schedules and readings too.
 - **Rooms:** room types are lecture hall (classroom), lab, office, library and server room. A new room has no readings, so it shows **No data yet** on the Waste Finder until readings arrive.
@@ -271,6 +286,54 @@ Changes appear on the Dashboard and Waste Finder on the next fetch. Nothing is c
 | `DATA_SOURCE=json` | Memory, plus a snapshot in `backend/src/data/runtime-overrides.json`. The generated JSON files are never changed |
 
 In JSON mode, once a change is saved the dataset stays at that moment, including the "now" hour. Run `npm run data:reset` before a demo to go back to fresh generated data. After pulling this update, run `npm run seed` once in MongoDB mode, because the server room type is now `server_room`.
+
+## Admin login
+
+Everyone can **view** every page. Only the single admin can **change** buildings, rooms and schedules. The real protection is on the backend: every `POST`, `PUT` and `DELETE` on `/api/buildings`, `/api/rooms` and `/api/schedules` needs a valid JWT. Hiding the buttons in the frontend is only for looks.
+
+### How it works
+
+1. The admin opens **Admin login** in the top bar (or `/login`) and enters a username and password.
+2. `POST /api/auth/login` checks the username and always runs `bcrypt.compare` against `ADMIN_PASSWORD_HASH`, even when the username is wrong, so the response time does not reveal which part was wrong. Every failure returns the same `401 Invalid username or password`.
+3. On success the API returns `{ token, expiresIn }`. The token is signed with **HS256** using `JWT_SECRET`, holds only `{ role: "admin" }`, and expires after `JWT_EXPIRES_IN` (default `2h`).
+4. The frontend keeps the token in **sessionStorage** and sends it as `Authorization: Bearer <token>`. On start it calls `GET /api/auth/me` to check a saved token.
+5. When the token expires, or any protected request returns 401, the app logs out, shows *Session expired, please log in again* and opens the login page.
+6. Login is rate-limited to **5 failed attempts per 15 minutes per IP** (`429`).
+
+There is exactly one admin. The username and password hash live **only** in environment variables on the server, never in code, git or the frontend.
+
+### Set up the admin locally
+
+```bash
+npm run hash-password          # type the password twice; nothing is shown; prints only the hash
+```
+
+Put the values in `backend/.env` (never commit this file):
+
+```env
+ADMIN_USERNAME=<your-admin-username>
+ADMIN_PASSWORD_HASH='<the hash from the command above>'   # keep the single quotes
+JWT_SECRET=<48 random bytes as hex>                          # npm run setup fills this in
+JWT_EXPIRES_IN=2h
+```
+
+Create a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
+
+If these are missing in development, the API still runs with a warning and login returns `503 Admin login is not configured`. In production (`NODE_ENV=production`) the API **refuses to start** and names each missing or weak variable.
+
+### Rotate the password
+
+1. Run `npm run hash-password` with the new password.
+2. Replace `ADMIN_PASSWORD_HASH` on the server (Render → Environment) and redeploy.
+3. Existing tokens keep working until they expire. To end them now, also rotate `JWT_SECRET`.
+
+### Rotate the JWT secret (logs out everyone)
+
+Changing `JWT_SECRET` makes every issued token invalid at once. **This is the way to log out every session**, for example if a laptop with an open admin tab is lost. Generate a new secret, replace it on the server, and redeploy.
+
+### Why sessionStorage and not cookies
+
+sessionStorage is simple, works across different domains (Vercel frontend, Render API) without CSRF protection, and is cleared when the tab closes. The trade-off: JavaScript on the page can read it, so an XSS bug could leak the token. An `httpOnly` cookie cannot be read by scripts, but across two domains it needs `SameSite=None; Secure` cookies plus CSRF protection. The short expiry (2h) and React's automatic escaping limit the risk.
 
 ## Theme and design tokens
 
@@ -339,10 +402,11 @@ Room IDs are listed at `GET /api/rooms`. In production, put the API behind HTTPS
 npm test
 ```
 
-There are 9 suites and 74 tests:
+There are 10 suites and 164 tests:
 - **Unit tests:** waste detection (schedules, thresholds, window, configuration), savings, alerts (severity bands, daily vs. hourly, multiplier, sorting), forecast (averaging, shape, line join, missing data), and recommendations (rule engine plus LLM success, HTTP error, invalid output and timeout fallbacks).
 - **Integration tests (Supertest, JSON source):** every endpoint, validation errors, the ingest API key and the error envelope.
 - **CRUD tests:** create, read, update and delete for buildings, rooms and schedules, with validation errors (400), unknown IDs (404), duplicate codes (409), overlapping classes (409), the blocked building delete (409), cascades, and saving to the overrides file.
+- **Auth tests:** login success, wrong password and wrong username (same message), missing fields (400), rate limit (429), HS256-only tokens; every write route returns 401 with no token, a tampered token, a token signed with another secret, an unsigned token and an expired token, and works with a valid one; every GET and `POST /api/recommendations` work with no token; ingest still needs its API key. Tests use a test-only secret and password from `tests/setup/testEnv.js`, never real values.
 - **Empty data tests:** rooms with no readings, and a campus with no readings at all, still return valid waste, dashboard and forecast results.
 
 ## Troubleshooting
@@ -358,6 +422,12 @@ There are 9 suites and 74 tests:
 | Ingest returns 503 | Set `INGEST_API_KEY` in `backend/.env` (`npm run setup` does this), or MongoDB is configured but offline. |
 | Saving in a Manage page says "The database is offline" | `DATA_SOURCE=mongo` but MongoDB is down. Start MongoDB, or run `npm run dev:json` to save to JSON instead. |
 | JSON mode shows old data after edits | Run `npm run data:reset` to clear saved changes. |
+| *Admin login is not configured* (503) | Set `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` and `JWT_SECRET` in `backend/.env`, then restart. |
+| Correct password still says *Invalid username or password* | The hash must be in single quotes in `.env` (it contains `$`). Re-run `npm run hash-password` and check `ADMIN_USERNAME` for typos. |
+| *Too many login attempts* (429) | Wait 15 minutes, or restart the API in development. |
+| Production API exits with *refused to start* | The log lists each missing variable. Set them on the host and redeploy. |
+| Browser shows a CORS error | `CORS_ORIGIN` must exactly match the frontend URL: `https://…`, no trailing slash, no path. |
+| Logged out after editing for a while | The token expired (`JWT_EXPIRES_IN`, default 2h). Log in again. |
 | Want AI-written recommendations | Add `LLM_API_KEY` to `backend/.env`. Without it, the rule-based engine is used, by design. |
 
 ## Screenshots

@@ -1,3 +1,31 @@
+# CampusWatt update: admin login (JWT)
+
+Anyone can view every page. Only the single admin can add, edit or delete buildings, rooms and schedules. See **Admin login** in `README.md` and section 7 of `DEPLOYMENT.md`.
+
+New packages (backend only): `jsonwebtoken`, `bcryptjs`.
+
+## Backend
+
+New: `routes/authRoutes.js`, `controllers/authController.js`, `services/authService.js`, `validators/authValidators.js`, `middleware/requireAuth.js`, `middleware/loginRateLimiter.js`, `scripts/hashPassword.js`, `tests/auth.test.js`, `tests/helpers/authHelper.js`, `tests/setup/testEnv.js`.
+
+Changed: `config/env.js` (new variables and checks), `server.js` (production refuses to start without the admin secrets or with `CORS_ORIGIN=*`), `app.js` (exact-origin CORS with the `Authorization` header, 200 KB body limit), `routes/index.js`, building, room and schedule routes (`requireAuth` on POST, PUT and DELETE), `package.json` (`hash-password` script, Jest setup file), `tests/crud.test.js` (sends a test token), `.env.example`.
+
+Unchanged on purpose: every GET, `GET /api/health`, `POST /api/recommendations` and `POST /api/energy/ingest` (still `x-api-key`, read from `INGEST_API_KEY`).
+
+## Frontend
+
+New: `context/AuthContext.jsx`, `api/tokenStorage.js`, `pages/LoginPage.jsx`, `components/auth/AdminOnly.jsx`, `components/auth/AuthControls.jsx`, `components/auth/ViewOnlyNote.jsx`.
+
+Changed: `main.jsx`, `App.jsx` (`/login`), `api/client.js` (Bearer token, logout and toast on 401), `api/endpoints.js` (`authApi`), `Topbar.jsx` (Admin login, or Admin badge plus Logout), the three Manage pages and the schedule grid cells (view-only mode).
+
+## Project
+
+Changed: root `package.json` (`npm run hash-password`), `scripts/setup-env.js` (also creates a random `JWT_SECRET`), `render.yaml` (admin variables; Render generates `JWT_SECRET`), `README.md`, `DEPLOYMENT.md`, `frontend/.env.example`.
+
+Verify: `npm test` shows 10 suites and 164 tests passing.
+
+---
+
 # CampusWatt update: all parts
 
 This zip is the whole project with Parts 1 to 5 applied. Unzip it in place of your old folder, keeping your own `backend/.env` and `frontend/.env`, then run `npm run setup` (or `npm install` in both folders) and `npm run dev`.

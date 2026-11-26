@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { readToken } from './tokenStorage.js';
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -11,8 +12,10 @@ export const api = axios.create({
 // Friendly messages
 const STATUS_MESSAGES = {
   400: 'Some fields are not valid. Please check the form.',
+  401: 'You must be logged in as admin to do this.',
   404: 'That item no longer exists. It may have been deleted.',
   409: 'This change conflicts with existing data.',
+  429: 'Too many requests. Please wait a moment and try again.',
   503: 'The database is offline, so this change cannot be saved right now.',
 };
 
@@ -34,6 +37,32 @@ function toFriendlyError(error) {
   return friendlyError;
 }
 
+// Session expiry
+const AUTH_CHECK_URLS = ['/auth/login', '/auth/me'];
+let sessionExpiredHandler = null;
+
+export function setSessionExpiredHandler(handler) {
+  sessionExpiredHandler = handler;
+}
+
+function isProtectedRequest(config) {
+  if (!config?.headers?.Authorization) return false;
+  return !AUTH_CHECK_URLS.includes(config.url);
+}
+
+function handleUnauthorized(error) {
+  if (error.response?.status === 401 && isProtectedRequest(error.config) && sessionExpiredHandler) {
+    sessionExpiredHandler();
+  }
+}
+
+// Token header
+function attachToken(config) {
+  const token = readToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+}
+
 // Envelope unwrap
 function unwrapEnvelope(response) {
   const body = response.data;
@@ -44,4 +73,10 @@ function unwrapEnvelope(response) {
   return { data: body, meta: {} };
 }
 
-api.interceptors.response.use(unwrapEnvelope, (error) => Promise.reject(toFriendlyError(error)));
+function rejectWithFriendlyError(error) {
+  handleUnauthorized(error);
+  return Promise.reject(toFriendlyError(error));
+}
+
+api.interceptors.request.use(attachToken);
+api.interceptors.response.use(unwrapEnvelope, rejectWithFriendlyError);

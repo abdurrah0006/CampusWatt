@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DoorOpen, Plus, SearchX } from 'lucide-react';
 import { PageContainer } from '../../components/layout/PageContainer.jsx';
 import { Card } from '../../components/ui/Card.jsx';
@@ -11,6 +11,9 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog.jsx';
 import { ManageTabs } from '../../components/manage/ManageTabs.jsx';
 import { RowActions } from '../../components/manage/RowActions.jsx';
 import { RoomFormModal } from '../../components/manage/RoomFormModal.jsx';
+import { AdminOnly } from '../../components/auth/AdminOnly.jsx';
+import { ViewOnlyNote } from '../../components/auth/ViewOnlyNote.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useApi } from '../../hooks/useApi.js';
 import { useToast } from '../../hooks/useToast.js';
 import { buildingsApi, roomsApi } from '../../api/endpoints.js';
@@ -31,6 +34,7 @@ async function loadRoomsPageData() {
 
 export default function ManageRoomsPage() {
   const toast = useToast();
+  const { isAdmin } = useAuth();
   const pageData = useApi(loadRoomsPageData, []);
   const [searchText, setSearchText] = useState('');
   const [buildingFilter, setBuildingFilter] = useState('all');
@@ -42,6 +46,13 @@ export default function ManageRoomsPage() {
   const buildings = pageData.data?.buildings || [];
   const allRooms = pageData.data?.rooms || [];
   const visibleRooms = allRooms.filter((room) => matchesFilters(room, searchText, buildingFilter));
+
+  // Logout reset
+  useEffect(() => {
+    if (isAdmin) return;
+    setFormOpen(false);
+    setRoomToDelete(null);
+  }, [isAdmin]);
 
   // Handlers
   const openAddForm = () => {
@@ -78,9 +89,10 @@ export default function ManageRoomsPage() {
     <PageContainer
       title="Manage rooms"
       description="Classrooms, labs, offices and other rooms, each with a normal idle power (baseline)."
-      actions={<Button icon={Plus} onClick={openAddForm} disabled={!buildings.length}>Add room</Button>}
+      actions={isAdmin ? <Button icon={Plus} onClick={openAddForm} disabled={!buildings.length}>Add room</Button> : null}
     >
       <ManageTabs />
+      <ViewOnlyNote />
 
       <Card>
         <div className="flex flex-wrap items-center gap-3 p-5">
@@ -101,7 +113,12 @@ export default function ManageRoomsPage() {
           <EmptyState icon={DoorOpen} title="Add a building first" description="Every room belongs to a building." />
         )}
         {pageData.data && buildings.length > 0 && allRooms.length === 0 && (
-          <EmptyState icon={DoorOpen} title="No rooms yet" description="Add a classroom, lab or office to start finding waste." action={<Button icon={Plus} onClick={openAddForm}>Add room</Button>} />
+          <EmptyState
+            icon={DoorOpen}
+            title="No rooms yet"
+            description={isAdmin ? 'Add a classroom, lab or office to start finding waste.' : 'The admin has not added any rooms yet.'}
+            action={isAdmin ? <Button icon={Plus} onClick={openAddForm}>Add room</Button> : null}
+          />
         )}
         {pageData.data && allRooms.length > 0 && visibleRooms.length === 0 && (
           <EmptyState icon={SearchX} title="No rooms match these filters" description="Try another building or search word." />
@@ -117,7 +134,7 @@ export default function ManageRoomsPage() {
                   <th scope="col" className="numeric">Floor</th>
                   <th scope="col" className="numeric">Area (m²)</th>
                   <th scope="col" className="numeric">Baseline (kW)</th>
-                  <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>
+                  {isAdmin && <th scope="col" className="text-right"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -132,9 +149,11 @@ export default function ManageRoomsPage() {
                     <td className="numeric">{room.floor}</td>
                     <td className="numeric">{formatNumber(room.areaM2)}</td>
                     <td className="numeric">{formatNumber(room.baselineKw, 1)}</td>
-                    <td>
-                      <RowActions itemName={room.name} onEdit={() => openEditForm(room)} onDelete={() => setRoomToDelete(room)} />
-                    </td>
+                    {isAdmin && (
+                      <td>
+                        <RowActions itemName={room.name} onEdit={() => openEditForm(room)} onDelete={() => setRoomToDelete(room)} />
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -143,23 +162,25 @@ export default function ManageRoomsPage() {
         )}
       </Card>
 
-      <RoomFormModal
-        open={formOpen}
-        room={editingRoom}
-        buildings={buildings}
-        defaultBuildingId={buildingFilter === 'all' ? '' : buildingFilter}
-        onClose={() => setFormOpen(false)}
-        onSaved={handleSaved}
-      />
-      <ConfirmDialog
-        open={Boolean(roomToDelete)}
-        title={roomToDelete ? `Delete ${roomToDelete.name}?` : 'Delete room?'}
-        message={roomToDelete ? `${roomToDelete.name} (${roomToDelete.code}) and all of its class schedules and energy readings will be deleted. This cannot be undone.` : ''}
-        confirmLabel="Delete room"
-        loading={deleting}
-        onConfirm={confirmDelete}
-        onCancel={() => setRoomToDelete(null)}
-      />
+      <AdminOnly>
+        <RoomFormModal
+          open={formOpen}
+          room={editingRoom}
+          buildings={buildings}
+          defaultBuildingId={buildingFilter === 'all' ? '' : buildingFilter}
+          onClose={() => setFormOpen(false)}
+          onSaved={handleSaved}
+        />
+        <ConfirmDialog
+          open={Boolean(roomToDelete)}
+          title={roomToDelete ? `Delete ${roomToDelete.name}?` : 'Delete room?'}
+          message={roomToDelete ? `${roomToDelete.name} (${roomToDelete.code}) and all of its class schedules and energy readings will be deleted. This cannot be undone.` : ''}
+          confirmLabel="Delete room"
+          loading={deleting}
+          onConfirm={confirmDelete}
+          onCancel={() => setRoomToDelete(null)}
+        />
+      </AdminOnly>
     </PageContainer>
   );
 }

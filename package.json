@@ -13,7 +13,8 @@
     "build": "npm --prefix frontend run build",
     "start": "npm --prefix backend start",
     "demo": "npm run build && npm start",
-    "data:reset": "npm --prefix backend run data:reset"
+    "data:reset": "npm --prefix backend run data:reset",
+    "hash-password": "npm --prefix backend run hash-password"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"
@@ -21,5 +22,9 @@
   "engines": {
     "node": ">=18.17"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "jsonwebtoken": "^9.0.3"
+  }
 }

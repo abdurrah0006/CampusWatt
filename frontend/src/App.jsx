@@ -7,6 +7,7 @@ import WasteFinderPage from './pages/WasteFinderPage.jsx';
 import BuildingsPage from './pages/BuildingsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
 import NotFoundPage from './pages/NotFoundPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
 import ManageBuildingsPage from './pages/manage/ManageBuildingsPage.jsx';
 import ManageRoomsPage from './pages/manage/ManageRoomsPage.jsx';
 import ManageSchedulesPage from './pages/manage/ManageSchedulesPage.jsx';
@@ -28,6 +29,7 @@ export default function App() {
             <Route path="/waste" element={<WasteFinderPage />} />
             <Route path="/buildings" element={<BuildingsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/login" element={<LoginPage />} />
             <Route path="/manage/buildings" element={<ManageBuildingsPage />} />
             <Route path="/manage/rooms" element={<ManageRoomsPage />} />
             <Route path="/manage/schedules" element={<ManageSchedulesPage />} />

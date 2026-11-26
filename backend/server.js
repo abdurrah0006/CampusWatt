@@ -1,10 +1,30 @@
-import { env } from './src/config/env.js';
+import { env, findAuthConfigProblems, findProductionConfigProblems } from './src/config/env.js';
 import { createApp } from './src/app.js';
 import { initDataStore } from './src/repositories/dataStore.js';
 import { disconnectDB } from './src/config/db.js';
 import { logger } from './src/utils/logger.js';
 
+// Config check
+function checkConfig() {
+  if (env.isProduction) {
+    const problems = findProductionConfigProblems();
+    if (problems.length > 0) {
+      logger.error('CampusWatt API refused to start. Fix these environment variables:');
+      problems.forEach((problem) => logger.error(`  - ${problem}`));
+      process.exit(1);
+    }
+    return;
+  }
+  const authProblems = findAuthConfigProblems();
+  if (authProblems.length > 0) {
+    logger.warn('Admin login is turned off until these are set in backend/.env:');
+    authProblems.forEach((problem) => logger.warn(`  - ${problem}`));
+  }
+}
+
+// Start
 async function start() {
+  checkConfig();
   const source = await initDataStore();
   const app = createApp();
 
@@ -33,7 +53,7 @@ async function start() {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
 }
 
-// Keep the demo alive: log unexpected async errors instead of crashing.
+// Safety net
 process.on('unhandledRejection', (reason) => logger.error(`Unhandled rejection: ${reason?.stack || reason}`));
 
 start().catch((err) => {

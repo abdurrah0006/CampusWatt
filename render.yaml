@@ -19,3 +19,11 @@ services:
         generateValue: true
       - key: MONGO_TIMEOUT_MS
         value: "10000"
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 2h

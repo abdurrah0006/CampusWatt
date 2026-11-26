@@ -12,39 +12,56 @@ import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 const FRONTEND_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'dist');
+const BODY_SIZE_LIMIT = '200kb';
 
+// Settings
+function buildHelmetOptions() {
+  return {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:'],
+        scriptSrc: ["'self'"],
+        connectSrc: ["'self'"],
+      },
+    },
+  };
+}
+
+function readAllowedOrigins() {
+  return env.corsOrigin
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter((origin) => origin && origin !== '*');
+}
+
+function buildCorsOptions() {
+  return {
+    origin: readAllowedOrigins(),
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'],
+    maxAge: 600,
+  };
+}
+
+// App
 export function createApp() {
   const app = express();
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  app.use(
-    helmet({
-      contentSecurityPolicy: {
-        directives: {
-          defaultSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-          fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-          imgSrc: ["'self'", 'data:'],
-          scriptSrc: ["'self'"],
-          connectSrc: ["'self'"],
-        },
-      },
-    }),
-  );
-  app.use(
-    cors({
-      origin: env.corsOrigin === '*' ? true : env.corsOrigin.split(',').map((o) => o.trim()),
-    }),
-  );
-  app.use(express.json({ limit: '1mb' }));
+  app.use(helmet(buildHelmetOptions()));
+  app.use(cors(buildCorsOptions()));
+  app.use(express.json({ limit: BODY_SIZE_LIMIT }));
   if (!env.isTest) app.use(morgan(env.isProduction ? 'combined' : 'dev'));
 
   app.use('/api', apiLimiter, apiRoutes);
   app.use('/api', notFound);
 
-  // Optional single-port mode: after `npm run build`, the API also serves the React app.
+  // Frontend files
   if (existsSync(FRONTEND_DIST)) {
     app.use(express.static(FRONTEND_DIST, { index: false, maxAge: '1h' }));
     app.get('*', (req, res) => res.sendFile(path.join(FRONTEND_DIST, 'index.html')));

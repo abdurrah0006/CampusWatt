@@ -18,6 +18,12 @@ function encodeId(id) {
   return encodeURIComponent(id);
 }
 
+// Auth
+export const authApi = {
+  login: (username, password) => getData(api.post('/auth/login', { username, password })),
+  me: () => getData(api.get('/auth/me')),
+};
+
 // Health
 export const healthApi = {
   get: () => getData(api.get('/health')),
